@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+STAGEX_REPO="${STAGEX_REPO:-}"
+: "${STAGEX_ROOT:=/build/stagex}"
+: "${BUILD_TARGET:=all}"
+STAGEX_REF="${STAGEX_REF:-}"
+
+if [ ! -S /var/run/docker.sock ]; then
+	echo "dockerd is not running" >&2
+	exit 1
+fi
+
+mkdir -p "$(dirname "$STAGEX_ROOT")"
+
+if [ -n "$STAGEX_REPO" ]; then
+	echo "cloning ${STAGEX_REPO}"
+	if [ -d "$STAGEX_ROOT/.git" ]; then
+		git -C "$STAGEX_ROOT" fetch --all --prune
+		git -C "$STAGEX_ROOT" reset --hard
+		git -C "$STAGEX_ROOT" clean -fdx
+	else
+		git clone "$STAGEX_REPO" "$STAGEX_ROOT"
+	fi
+	if [ -n "$STAGEX_REF" ]; then
+		echo "checking out ${STAGEX_REF}"
+		git -C "$STAGEX_ROOT" checkout "$STAGEX_REF"
+	fi
+fi
+
+git config --global --add safe.directory "$STAGEX_ROOT" || :
+if [ -n "$STAGEX_REF" ] && [ -n "$STAGEX_REPO" ]; then
+	echo "checking out ${STAGEX_REF}"
+	git -C "$STAGEX_ROOT" checkout "$STAGEX_REF"
+fi
+
+echo "make ${BUILD_TARGET} in ${STAGEX_ROOT}"
+cd "$STAGEX_ROOT"
+make "${BUILD_TARGET}"

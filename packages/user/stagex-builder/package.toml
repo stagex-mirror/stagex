@@ -1,0 +1,6 @@
+[package]
+name = "stagex-builder"
+version = "2026.12"
+description = "StageX DinD privileged Builder"
+license = "EUPL-1.2-or-later"
+website = "https://codeberg.org/stagex/stagex"

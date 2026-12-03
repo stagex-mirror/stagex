@@ -1,0 +1,51 @@
+FROM stagex/core-filesystem AS package
+ARG VERSION
+
+COPY --from=stagex/user-docker . /
+COPY --from=stagex/user-docker-cli-buildx . /
+COPY --from=stagex/user-containerd . /
+COPY --from=stagex/user-runc . /
+COPY --from=stagex/user-buildkit . /
+COPY --from=stagex/user-tini . /
+COPY --from=stagex/user-iptables . /
+COPY --from=stagex/user-fuse3 . /
+COPY --from=stagex/user-nftables . /
+COPY --from=stagex/user-libnftnl . /
+COPY --from=stagex/user-libmnl . /
+COPY --from=stagex/user-libseccomp . /
+COPY --from=stagex/user-jansson . /
+COPY --from=stagex/core-gmp . /
+COPY --from=stagex/core-ncurses . /
+COPY --from=stagex/core-libedit . /
+COPY --from=stagex/core-musl . /
+COPY --from=stagex/core-busybox . /
+COPY --from=stagex/core-zlib . /
+COPY --from=stagex/core-libzstd . /
+COPY --from=stagex/core-curl . /
+COPY --from=stagex/core-openssl . /
+COPY --from=stagex/core-git . /
+COPY --from=stagex/core-make . /
+COPY --from=stagex/core-python . /
+COPY --from=stagex/core-bash . /
+COPY --from=stagex/core-ca-certificates . /
+COPY --from=stagex/user-gpg . /
+COPY --from=stagex/user-libgpg-error . /
+COPY --from=stagex/user-libgcrypt . /
+COPY --from=stagex/user-libassuan . /
+COPY --from=stagex/user-npth . /
+COPY --from=stagex/user-jq . /
+COPY --from=stagex/user-trurl . /
+
+COPY --chmod=0755 files/dockerd-entrypoint.sh /usr/local/bin/dockerd-entrypoint.sh
+COPY --chmod=0755 files/stagex-build /usr/local/bin/stagex-build
+
+VOLUME /var/lib/docker
+VOLUME /var/lib/buildkit
+VOLUME /build
+
+EXPOSE 2375 2376
+
+WORKDIR /build
+
+USER 0:0
+ENTRYPOINT ["/usr/local/bin/dockerd-entrypoint.sh"]
