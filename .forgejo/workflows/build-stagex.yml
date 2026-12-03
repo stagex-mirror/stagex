@@ -1,0 +1,218 @@
+name: build-stagex
+
+on:
+  pull_request:
+    types:
+      - opened
+      - edited
+      - reopened
+      - synchronize
+
+jobs:
+  build:
+    name: Build
+    runs-on: stagex-runner
+    container:
+      image: codeberg.org/zoe/stagex/stagex-builder:0.6
+      options: --cpus=64
+      volumes:
+        - /build:/build
+        - /srv/stagex/docker:/var/lib/docker
+    defaults:
+      run:
+        shell: bash
+        working-directory: /build/stagex
+    env:
+      DOCKER_HOST: tcp://127.0.0.1:2375
+    steps:
+      - name: Reset Checkout
+        run: |
+          mkdir -p /build/stagex
+          find /build/stagex -mindepth 1 -maxdepth 1 ! -name fetch ! -name out -exec rm -rf {} +
+
+      - name: Checkout
+        uses: https://codeberg.org/shrimp-ci/checkout@v1
+        with:
+          ref: ${{ forgejo.sha }}
+          path: /build/stagex
+
+      - name: Start the Docker Daemon
+        run: |
+          mkdir -p /var/log
+          DOCKERD_ARGS="--host=tcp://127.0.0.1:2375 --tls=false --log-level=error" \
+            /usr/local/bin/dockerd-entrypoint.sh >/var/log/dockerd.log 2>&1 &
+          for i in $(seq 1 30); do
+            docker version >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker version >/dev/null 2>&1 || {
+            echo "dockerd did not become ready"
+            tail -n 50 /var/log/dockerd.log
+            exit 1
+          }
+
+      - name: Fetch Sources
+        run: make fetch
+
+      - name: Build StageX
+        run: |
+          base="${{ forgejo.base_ref }}"
+          git fetch --depth=1 origin "$base" >/dev/null 2>&1 || true
+          changed=$(git diff --name-only FETCH_HEAD HEAD -- 'packages/*' \
+            | sed -nE 's|packages/([^/]+)/([^/]+)/.*|\1-\2|p' | sort -u)
+          if [ -n "$changed" ]; then
+            touch out/*/index.json 2>/dev/null || true
+            for t in $changed; do rm -rf "out/$t"; done
+          fi
+          echo "${changed:-<none>}"
+          log=/build/build.log
+          for attempt in 1 2 3; do
+            echo "$attempt of 3"
+            if make all 2>&1 | tee "$log"; then
+              echo "OK ($attempt)"
+              exit 0
+            fi
+            echo "FAIL ($attempt)"
+            tail -n 50 "$log"
+          done
+          echo "FULL FAIL"
+          exit 1
+
+      - name: Output changed Digests
+        run: |
+          make digests
+          base="${{ forgejo.base_ref }}"
+          echo "DIGESTS VS $base"
+          git fetch --depth=1 origin "$base":refs/remotes/origin/ci-base >/dev/null 2>&1 || true
+          git diff refs/remotes/origin/ci-base HEAD -- digests/ \
+            | grep -E '^\+[a-f0-9]{64} ' | sed 's/^\+//' || true
+
+      - name: Compare Digests
+        continue-on-error: true
+        run: |
+          make digests
+          if git diff --quiet HEAD -- digests/; then
+            echo "PUSHED DIGESTS MATCH CI"
+          else
+            echo "MISMATCH OF CI VS PUSHED DIGESTS"
+            git diff HEAD -- digests/ | grep -E '^[+-][a-f0-9]{64} ' \
+              | sed "s|^+|$(printf '\033[32m')+|; s|^-|$(printf '\033[31m')-|; s|$|$(printf '\033[0m')|" || true
+            exit 1
+          fi
+
+      - name: Save Digests (A)
+        run: |
+          d="/build/verify/${{ forgejo.sha }}/build-A"
+          rm -rf "$d" && mkdir -p "$d"
+          cp digests/*.txt "$d"/
+
+  verify:
+    name: Verify
+    runs-on: stagex-runner
+    needs: build
+    container:
+      image: codeberg.org/zoe/stagex/stagex-builder:0.6
+      options: --cpus=64
+      volumes:
+        - /build:/build
+        - /srv/stagex/docker:/var/lib/docker
+    defaults:
+      run:
+        shell: bash
+        working-directory: /build/stagex
+    env:
+      DOCKER_HOST: tcp://127.0.0.1:2375
+    steps:
+      - name: Reset Checkout
+        run: |
+          mkdir -p /build/stagex
+          find /build/stagex -mindepth 1 -maxdepth 1 ! -name fetch ! -name out -exec rm -rf {} +
+
+      - name: Checkout
+        uses: https://codeberg.org/shrimp-ci/checkout@v1
+        with:
+          ref: ${{ forgejo.sha }}
+          path: /build/stagex
+
+      - name: Start the Docker Daemon
+        run: |
+          mkdir -p /var/log
+          DOCKERD_ARGS="--host=tcp://127.0.0.1:2375 --tls=false --log-level=error" \
+            /usr/local/bin/dockerd-entrypoint.sh >/var/log/dockerd.log 2>&1 &
+          for i in $(seq 1 30); do
+            docker version >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker version >/dev/null 2>&1 || {
+            echo "dockerd did not become ready:"
+            tail -n 50 /var/log/dockerd.log
+            exit 1
+          }
+
+      - name: Rebuild Packages with NOCACHE
+        run: |
+          base="${{ forgejo.base_ref }}"
+          echo "$base"
+          git fetch --depth=1 origin "$base" >/dev/null 2>&1 || true
+          changed=$(git diff --name-only FETCH_HEAD HEAD -- 'packages/*' \
+            | sed -nE 's|packages/([^/]+)/([^/]+)/.*|\1-\2|p' | sort -u)
+          log=/build/rebuild.log
+          ok=0
+          if [ -z "$changed" ]; then
+            echo "NO CHANGES SKIPPING NOCACHE"
+            ok=1
+          fi
+          echo "${changed:-<none>}"
+          if [ "$ok" -ne 1 ]; then
+            touch out/*/index.json 2>/dev/null || true
+            for t in $changed; do rm -rf "out/$t"; done
+            make NOCACHE=1 $changed 2>&1 | tee "$log" && ok=1
+            if [ "$ok" -ne 1 ]; then
+              echo "FAIL ON SCOPED NOCACHE NOW FULL REBUILD"
+              rm -rf out/* digests
+              make NOCACHE=1 all 2>&1 | tee "$log" && ok=1
+            fi
+          fi
+          if [ "$ok" -eq 1 ]; then
+            echo "OK"
+          else
+            echo "REBUILD FAILED"
+            tail -n 200 "$log"
+            exit 1
+          fi
+
+      - name: Regenerate Digests
+        run: make digests
+
+      - name: Save Digests (B)
+        run: |
+          d="/build/verify/${{ forgejo.sha }}/build-B"
+          rm -rf "$d" && mkdir -p "$d"
+          cp digests/*.txt "$d"/
+
+      - name: Compare Builds
+        id: compare
+        run: |
+          base="/build/verify/${{ forgejo.sha }}"
+          a="$base/build-A"
+          b="$base/build-B"
+          if [ ! -d "$a" ]; then
+            echo "CANNOT VERIFY NO CACHED BUILD DIGESTS FOUND"
+            exit 1
+          fi
+          if diff -r "$a" "$b"; then
+            echo "REPRODUCIBLE"
+            echo "match=true" >> "$FORGEJO_OUTPUT"
+          else
+            echo "MISMATCH"
+            echo "match=false" >> "$FORGEJO_OUTPUT"
+            exit 1
+          fi
+
+      - name: Output changed Digests
+        if: steps.compare.outputs.match == 'true'
+        run: |
+          base="${{ forgejo.base_ref }}"
+          git fetch --depth=1 origin "$base":refs/remotes/origin/ci-base >/dev/null 2>&1 || true
+          git diff refs/remotes/origin/ci-base HEAD -- digests/ \
+            | grep -E '^\+[a-f0-9]{64} ' | sed 's/^\+//' || true
