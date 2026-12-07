@@ -1,13 +1,13 @@
 [package]
 name = "sequoia-sq"
-version = "1.4.0"
+version = "1.5.1"
 description = "A command line application exposing a useful set of OpenPGP functionality for common tasks."
 license = "LGPL-2.0-or-later"
 website = "https://sequoia-pgp.org/"
 subpackages = [ "sequoia-sq", "sequoia-sq-completions",]
 
 [sources.sequoia-sq]
-hash = "f7e77930524f711c729aee24fd7594ce1148eb6e87823d5e1385e57058e236f3"
-format = "tar.gz"
+hash = "52bd739f664593ac7ed173a90f5b5a920b973747efc435ed1a3f89af8fde9e8c"
+format = "tar.bz2"
 file = "sq-{version}.{format}"
-mirrors = [ "https://gitlab.com/sequoia-pgp/sequoia-sq/-/archive/v{version}/sequoia-sq-v{version}.tar.bz2",]
+mirrors = [ "https://gitlab.com/sequoia-pgp/sequoia-sq/-/archive/sequoia-sq/v{version}/sequoia-sq-sequoia-sq-v{version}.tar.bz2",]

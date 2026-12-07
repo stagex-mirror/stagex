@@ -5,27 +5,31 @@ COPY --from=stagex/core-openssl . /
 COPY --from=stagex/core-pkgconf . /
 COPY --from=stagex/user-capnproto . /
 ARG VERSION
-ADD fetch/sq-${VERSION}.tar.gz .
-WORKDIR /sequoia-sq-v${VERSION}
+ADD fetch/sq-${VERSION}.tar.bz2 .
+WORKDIR /sequoia-sq-sequoia-sq-v${VERSION}
 ENV RUSTFLAGS='-C codegen-units=1'
 RUN <<-EOF
-	cargo fetch
+	cargo fetch --locked
 EOF
 RUN --network=none <<-EOF
+  set -eu
+  target="$(uname -m)-unknown-linux-musl"
   cargo build \
+    --package sequoia-sq \
+    --bin sq \
     --no-default-features \
     --features crypto-openssl \
     --frozen \
     --release \
-    --target $(uname -m)-unknown-linux-musl
+    --target "${target}"
     mkdir -p /rootfs/usr/bin
-    cp target/$(uname -m)-unknown-linux-musl/release/sq /rootfs/usr/bin/
+    cp target/${target}/release/sq /rootfs/usr/bin/
 		install -vDm644 -t /rootfs/usr/share/licenses/sequoia-sq LICENSE.txt
 
 		#	completions
-		install -vDm644 -t /rootfs-completions/usr/share/bash-completion/completions/sq target/x86_64-unknown-linux-musl/release/build/sequoia-sq-*/out/shell-completions/sq.bash
-		install -vDm644 -t /rootfs-completions/usr/share/zsh/site-functions target/x86_64-unknown-linux-musl/release/build/sequoia-sq-*/out/shell-completions/_sq
-		install -vDm644 -t /rootfs-completions/usr/share/fish/vendor_completions.d target/x86_64-unknown-linux-musl/release/build/sequoia-sq-*/out/shell-completions/sq.fish
+		install -vDm644 target/${target}/release/build/sequoia-sq-*/out/shell-completions/sq.bash /rootfs-completions/usr/share/bash-completion/completions/sq
+		install -vDm644 -t /rootfs-completions/usr/share/zsh/site-functions target/${target}/release/build/sequoia-sq-*/out/shell-completions/_sq
+		install -vDm644 -t /rootfs-completions/usr/share/fish/vendor_completions.d target/${target}/release/build/sequoia-sq-*/out/shell-completions/sq.fish
 		install -vDm644 -t /rootfs-completions/usr/share/licenses/sequoia-sq LICENSE.txt
 EOF
 
